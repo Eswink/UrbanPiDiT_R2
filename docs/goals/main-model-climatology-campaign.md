@@ -419,6 +419,39 @@ GPU研究按0030/0038、GPU资源规则与该次协议，不虚构不存在的�
 
 ## §8 进度块
 
+- **2026-12-01 — S3 物理放置：阶段 0 的冻结门按预注册触发，投影对位势惰性；本轮按门关闭，四个科学出口全 `null`。**
+  **实跑**：`migrate_r7_s3_typed_endpoints.py`（0 GPU-h，逐 seed `state_digest` 迁移前后相等）→
+  `--preflight-only`（六条全绿，父变更后重跑）→ `freeze`（`74c8d7d9…`，`clean worktree` `d98683a`）→
+  `stage prepare`（480.1 s，exit 1 **是预期行为**：驱动在 `projection_is_inert` 为真时主动 raise）。
+  **未执行**：`protocol.json` 冻结、`archive`、`stage-seeds`、`reading` —— 预注册门的直接结果，非跳过。
+  **读数**（`activation.json`，seed 41，120 case × 5 lead，物理空间）：
+  `z` 保序违反 **0 / 507,000 列 × 5 lead**、`worst_violation_fraction = 0.0 < 0.001`；
+  `q < 0` 为 **1.6%–6.4%**；`P` 改动列 **7.21 / 7.75 / 5.43 / 0.52 / 0.17 %**（6/12/24/48/72 h），
+  **全部在 `q`，`z` 一处未动**；`P` 对主族 `t500,t850,u850,v850` 改动**精确 0.0**。
+  **0.0 经三次独立复核**：重跑 rollout 得 `z850<z500` 与 `z500<z250` 均 100%、均值
+  15,027 < 54,905 < 101,642 m²s⁻²（离真值极值极远）；`−mean/std` 阈值对 q850/q500 精确映射到物理 0；
+  每 lead 确有 507,000 实测列。不是探针缺陷。
+  **结构结论**：主族被 `P` 触碰的幅度为 0 ⇒ 无论把 `P` 放在读出/训练内/软罚，主判据族四臂都会
+  逐位相同，**主判据在结构上不可能成立**。所以「位置」不是被否定，而是**被证明在当前约束下无对象**。
+  **如实记的不一致**：ADR 0121 D2 写 `q` 负值比例「精确 0.0」，那是 **C1 臂**；本控制臂（typed 端点）
+  实测 1.6%–6.4%。两个数来自不同臂，未裁决谁对，只记当前控制臂不惰性。
+  **开跑前修掉六个缺陷**（各配反证测试，均在任何读数之前）：驱动未导出
+  `PLANNED_SECONDS`/`HARD_CAP_SECONDS`；`protocol_fields` 缺 `single_uuid`；协议未冻结
+  `channel_order`；UUID 传给 `torch.device`；brief 预算 144k/480k 与代码 260k/700k 矛盾
+  （480k 不满足冻结的 `hard_cap_covers_waves ≥ 2×PER_SEED`）；以及**控制臂谱系**——原注册表
+  用 typed 端点（3,434,837 参数）作 C、却用 incumbent 迁移父（3,286,037）作 E/F 的父，
+  会让 `arm − C` 混入一次换模型，违反冻结的 `independent_arm_argument`。裁定为保留 brief 原意的 C，
+  把 typed 端点 model-only 迁移后**同时**用作 C 与 E/F 父。
+  **成本**：**0.1334 GPU-h**（480.1 s，零训练）；账本累计 **863.182928 → 863.316328**。
+  **登记**：`docs/R7_S3_PHYSICS_PLACEMENT_RESULT.md`、
+  `record:s3-physics-placement-inert`（`audit` / `not-candidate` / priority 85）、本账本行、`campaign-state`。
+  **为何停 + 恢复第一条命令**：停因＝预注册门触发（**非**工程失败、非预算截断）；本支不重跑 D/E/F。
+  恢复第一条命令 = `.venv/bin/python tools/r7_round.py state`。
+  **下一动作（S3）**：已落盘 `docs/goals/s3-physics-placement-followup.md` —— **0 GPU-h 规划轮**，
+  交付 ADR 的约束准入条件清单 + 候选约束表 + 只读惰性预检，把「哪些约束才可能作用于主族」
+  缩到 0 或 1 条；若一条不剩则如实记 `no-candidate-constraint` 并关闭该方向，
+  **不得**为凑轮次重开已否决的静力一致/无辐散/地转投影。
+  任何候选约束进入实验轮前，须另有带 round-spec 的执行 brief 与预冻结判据。
 - **2026-11-10 — S3 Stage C2（导数域目标匹配）三 seed 跑完并登记；预声明出口 (a) 为假，该支按预声明永久关闭。**
   **实跑**：`freeze`（`a3ca9fe7…`）→ `prepare`（601.5 s）→ `archive`（5.5 s）→
   `stage-seeds` 三 seed（seed41 78,333.6 s、seed42 80,860.5 s、seed43 81,367.3 s，
@@ -677,7 +710,7 @@ GPU研究按0030/0038、GPU资源规则与该次协议，不虚构不存在的�
   登记提交 `5b72e5642c0563adef6db163b257e17f4ecf8115` 已推工作分支，精确主CI `37606126942` completed/success、必要pytest job/全部steps success（2026-10-07 UTC匿名只读API；17标签实验skip非实验PASS）。
   本单病例诊断完整登记终态，下一不同S3问题优先无新增更新地核0/20/80原deepK目标和最终physical17×5评分对应，预声明原四train季节/四val开发例与同train气候态，不由单病例降幅推共同优化/泛化因果。S3/test未评分/r0/科学未接受不变。
 
-<!-- campaign-state: {"budget_mode": "per-node-hard-cap-summed", "cap_gpu_h": 20.0, "current_node": "S3", "current_round_goal": "docs/goals/s3-physics-placement.md", "next_node_proposal": "S4", "previous_node": "S3", "previous_round_evidence": "docs/R7_S3_VISIT_GAIN_RESULT.md", "previous_round_goal": "docs/goals/s3-visit-gain.md", "remaining_gpu_h": -843.316328, "route_decision": "0038", "status": "round-closed-inert", "used_gpu_h": 863.316328} -->
+<!-- campaign-state: {"budget_mode": "per-node-hard-cap-summed", "cap_gpu_h": 20.0, "current_node": "S3", "current_round_goal": "docs/goals/s3-physics-placement-followup.md", "next_node_proposal": "S4", "previous_node": "S3", "previous_round_evidence": "docs/R7_S3_PHYSICS_PLACEMENT_RESULT.md", "previous_round_goal": "docs/goals/s3-physics-placement.md", "remaining_gpu_h": -843.316328, "route_decision": "0038", "status": "round-open-planning", "used_gpu_h": 863.316328} -->
 
 - **状态**：active；S0/S1/S2 已完成并登记；**S3 进行中（2026-10-05/06）**：batch-2 四季
   2022/2023 获取完成（8/8 part、28,773,423,423 字节、两次失败保留），v2 确认实例（2017/2022/2023
