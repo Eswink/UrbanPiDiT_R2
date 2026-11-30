@@ -116,6 +116,11 @@ PER_SEED_SECONDS = 330_000.0
 ESTIMATED_PEAK_BYTES = 9_728 * 2**20
 HEADROOM_MARGIN_BYTES = 512 * 2**20
 DEVICE_MODE = "dual"
+#: The card this round declares as its primary. ``protocol_fields`` takes it positionally-ish
+#: (keyword-only, no default) and derives the candidate order from it, so a protocol that omits
+#: it cannot freeze at all. The value is the first card of the host's two-card pair, the same one
+#: every recent round declares.
+GPU_UUID = "GPU-408ad137-a60e-6a04-e2c8-22f5f64e5e3b"
 
 #: The primary family: the four channels the physical pathway consumes. Fixed by the model's own
 #: declaration and reused so the criterion is comparable with the previous round.
@@ -409,7 +414,7 @@ def freeze(output, *, started, deadline, code_archive, code_commit, code_sha256)
     body = {**_frozen_constants(),
             "registry": arm_registry(),
             "estimated_peak_bytes": ESTIMATED_PEAK_BYTES,
-            **protocol_fields(DEVICE_MODE),
+            **protocol_fields(DEVICE_MODE, single_uuid=GPU_UUID),
             "headroom_margin_bytes": HEADROOM_MARGIN_BYTES,
             "execution_mode": "direct owned bounded workers, no descendants; failure stops this attempt",
             "planned_seconds": PLANNED_SECONDS, "hard_cap_seconds": HARD_CAP_SECONDS,
