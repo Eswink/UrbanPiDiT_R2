@@ -110,10 +110,12 @@
 
 ## 进度
 
-- **状态**：`ready-to-run`（归档与实现均已落盘并验证，未开轮）
-- **已完成**：计划 0037、ADR 0121、本 brief；`P` 算子（PAVA 对 125 个整数三元组与泛型实现零差异）、惰性选择器、通道轴；三分量累加器；协议层 + `(f)` 六条全绿；verdict / assembly / driver；30 条反证（三个突变——移除选择器、通道轴写 `shape[1]`、PAVA 分支判据——均被捕获）；`training/` 硬/软两条注入路径（133 条既有测试不回归）
-- **未做**：阶段 0 的实测、D/E/F 训练、证据页、登记
-- **下一动作**：`scripts/r7_s3_projection_protocol.py --preflight-only` 全绿后，由 `tools/r7_round.py stage prepare` 触发阶段 0
+- **状态**：**`negative-projection-inert`（2026-12-01 关闭）**；0.1334 GPU-h；四科学出口全 `null`
+- **已完成**：计划 0037、ADR 0121、本 brief；`P` 算子（PAVA 对 125 个整数三元组与泛型实现零差异）、惰性选择器、通道轴；三分量累加器；协议层 + `(f)` 六条全绿；verdict / assembly / driver；反证测试；**阶段 0 实测**（120 case × 5 lead，控制臂=迁移后 typed 32k 端点，纯推理）：`z` 保序违反 **0/507,000 列 × 5 lead**，`worst_violation_fraction = 0.0 < 0.001` ⇒ 冻结门触发；证据页 `docs/R7_S3_PHYSICS_PLACEMENT_RESULT.md`、索引 `record:s3-physics-placement-inert`、账本行、`campaign-state`
+- **未做（且本轮不做）**：阶段 1 的 C/D/E/F 四臂、`readings.json`、`protocol.json` 冻结、`archive`。原因见下：**主判据族 `t500,t850,u850,v850` 被 `P` 改动的幅度精确为 0**，四臂在该族上会逐位相同，主判据结构上不可能成立
+- **开跑前修掉的四个缺陷**（各配反证测试，均在任何读数之前）：驱动未导出 `PLANNED_SECONDS`/`HARD_CAP_SECONDS`；`protocol_fields` 缺 `single_uuid`；协议未冻结 `channel_order`；UUID 传给 `torch.device`。另把 **C 与 E/F 父统一为同一 typed 端点**——原谱系让 `arm−C` 混入一次换模型，违反本协议冻结的 `independent_arm_argument`
+- **如实记的两条验证发现**（门未覆盖）：`q<0` 实测 **1.6%–6.4%**（ADR 0121 D2 的「精确 0.0」是 C1 臂，不是本控制臂）；`P` 改动 0.17%–7.75% 的列，**全部在 q，z 一处未动**
+- **下一动作**：本支按预注册门关闭，**不重跑本轮的 D/E/F**。若要继续「物理放哪」这个问题，须先写新 ADR 论证一个**作用于主族通道**的约束（不得重开已否决的静力一致/无辐散/地转投影），或另开一轮把指标族改为含 `q` ——两者都不能在本轮事后改判据
 
 ## 纪律
 
