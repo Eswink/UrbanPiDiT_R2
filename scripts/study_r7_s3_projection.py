@@ -126,6 +126,21 @@ def measured_rate(progress_path: Path, after_update: int) -> float | None:
     return delta_seconds / delta_updates
 
 
+def declared_device(body: dict) -> str:
+    """The torch device string for this worker, after the frozen card is pinned.
+
+    ``devices.assigned_uuid`` returns a **UUID** (``GPU-408ad137-...``), and handing that to
+    ``select_device`` raises ``RuntimeError: Invalid device string`` because ``torch.device``
+    only accepts an index. The working rounds pin the UUID through ``CUDA_VISIBLE_DEVICES`` and
+    then address ``cuda:0``, which is what this does: the pin makes the declared card the only
+    visible one, so index 0 *is* that card and no other card can be reached by mistake.
+    """
+    from training.r7_s3_v3_screen import pin_declared_gpu
+
+    pin_declared_gpu(devices.assigned_uuid(body))
+    return "cuda:0"
+
+
 def projection_for(body: dict):
     """The operator, built from the store's own constants and the frozen channel order."""
     from scripts.r7_s3_physics_projection import build
@@ -163,7 +178,7 @@ def activation(output: Path, body: dict, seed: int, deadline: float) -> dict:
     saved = load_checkpoint(ROOT / record["control"]["checkpoint"])
     model = make_model(saved["contract"]["kind"], saved["contract"]["model"])
     model.load_state_dict(saved["model"], strict=True)
-    device = select_device(devices.assigned_uuid(body))
+    device = select_device(declared_device(body))
     model = model.to(device).eval()
     prepared = EvaluationPreparation(Path(body["val_manifest"]), deadline=deadline)
     report = {"scientific_claim": False, "test_read": False, "r": 0, "seed": seed,
@@ -321,7 +336,7 @@ def _train_arm(output: Path, body: dict, seed: int, arm: str, deadline: float) -
         Path(body["train_manifest"]), folder, model=model, contract=contract,
         parent_weights=state, physical_weights=tuple(body["physical_weights"]),
         steps=int(body["steps"]), updates=int(body["updates"]), lr=float(body["lr"]),
-        warmup=int(body["warmup_updates"]), seed=seed, device_name=devices.assigned_uuid(body),
+        warmup=int(body["warmup_updates"]), seed=seed, device_name=declared_device(body),
         deadline=deadline, batch_size=int(body["batch_size"]),
         checkpoint_every=int(body["checkpoint_every"]), loader=(4, 4))
     if int(report["updates_this_run"]) != int(body["updates"]):
@@ -361,7 +376,7 @@ def _score(output: Path, body: dict, seed: int, arm: str, checkpoint: Path, dead
         print(f"[seed {seed}] arm {arm}: evaluating lead {lead}h", flush=True)
         provenance = evaluate_local(
             str(body["val_manifest"]), output_dir=destination, checkpoint=str(checkpoint),
-            lead_hours=(lead,), max_samples=10**9, device_name=devices.assigned_uuid(body),
+            lead_hours=(lead,), max_samples=10**9, device_name=declared_device(body),
             reasoning_steps=int(body["steps"]), boundary_margins=proto.BOUNDARY_MARGINS,
             deadline=deadline, prepared=prepared, projection=projection)
         if provenance["n_evaluated"] < 1:

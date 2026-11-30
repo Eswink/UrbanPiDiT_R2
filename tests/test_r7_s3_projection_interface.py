@@ -82,3 +82,20 @@ def test_the_frozen_protocol_carries_the_channel_order():
     assert frozen["channel_order"] == constants["channels"]
     assert set(frozen["families"]["physical-pathway-inputs"]["channels"]) \
         <= set(frozen["channel_order"])
+
+
+def test_the_worker_addresses_the_declared_card_by_index_not_by_uuid():
+    """``select_device`` takes a torch device string; a UUID raises at CUDA init.
+
+    Failed for real at ``stage prepare``: the driver passed ``devices.assigned_uuid(body)``
+    straight to ``select_device``/``device_name``, so the worker raised
+    ``RuntimeError: Invalid device string: 'GPU-408ad137-...'``. The working rounds pin the
+    UUID through ``CUDA_VISIBLE_DEVICES`` and then address ``cuda:0``, where index 0 *is* the
+    pinned card because it is the only visible one.
+    """
+    from scripts import study_r7_s3_projection as driver
+
+    source = Path(driver.__file__).read_text(encoding="utf-8")
+    assert "select_device(devices.assigned_uuid" not in source
+    assert "device_name=devices.assigned_uuid" not in source
+    assert "def declared_device(" in source
