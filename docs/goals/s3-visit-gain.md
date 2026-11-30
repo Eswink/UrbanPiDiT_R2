@@ -127,8 +127,10 @@ G0 的准入判据在 `docs/decisions/0118-loop-depth-headroom-gate-and-branch-a
     对 B 恒不可能），替换为同轮逐位身份见证并实测为真。
 - **未做**：B−C 描述性对照、四季均衡、129×129 宽实例、更高剂量确认轮；
   增益函数族扫描、K 扫描、加 seed —— 后三项按闭支规则**明确禁止**。
-- **下一动作**：本轮已闭支并登记；下一步由用户/运行时决定（转向其它 G1 分支或独立复核）。
-  恢复第一条命令：`.venv/bin/python tools/r7_round.py state`。
+- **下一动作**：本轮已闭支并登记。**S3 节点的下一轮已由规划轮产出**：
+  `docs/goals/s3-physics-placement.md`（物理约束的放置位置，计划 0037 / ADR 0121），
+  故 `campaign-state.current_round_goal` 已前移到该 brief，本轮的 `previous_*` 指向留在此处。
+  确认状态：`.venv/bin/python tools/r7_round.py state`。
 
 ## 纪律
 
