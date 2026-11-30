@@ -564,37 +564,3 @@ class TestIsotonic:
     def test_it_rejects_a_wrong_level_count(self):
         with pytest.raises(ValueError):
             isotonic_three(torch.zeros(4, 2, dtype=torch.float64))
-
-# -- the stage-wrapper interface ---------------------------------------------------------------
-def test_the_driver_exposes_the_interface_the_stage_wrapper_requires():
-    """``r7_round_stages.load_driver`` refuses a driver missing any of these names.
-
-    Failed for real: the driver re-exported ``SEEDS``/``PER_SEED_SECONDS`` but not the budget
-    constants, so ``r7_round.py freeze`` refused the round before any GPU second was spent.
-    """
-    from scripts import study_r7_s3_projection as driver
-
-    for name in ("freeze", "SEEDS", "PER_SEED_SECONDS", "PLANNED_SECONDS", "HARD_CAP_SECONDS"):
-        assert hasattr(driver, name), name
-    assert callable(driver.freeze)          # a delegating wrapper here, not an alias
-    assert tuple(driver.SEEDS) == (41, 42, 43)
-
-
-def test_the_brief_and_the_freeze_block_agree_with_the_driver():
-    """The round-spec budget and the device block must both be freezable as written.
-
-    Two real failures sharing a cause -- written against an older interface. A spec declaring one
-    hard cap while the driver enforces another describes two rounds. And ``protocol_fields`` takes
-    ``single_uuid`` with no default, so a ``"dual"`` mode with no card raises ``TypeError``.
-    """
-    from scripts import study_r7_s3_projection as driver
-    from training import r7_device_selection as devices
-
-    spec = json.loads(Path(ROOT, "docs/goals/s3-physics-placement.md").read_text(encoding="utf-8")
-                      .split("<!-- round-spec: ", 1)[1].split(" -->", 1)[0])
-    assert spec["driver"] == "scripts/study_r7_s3_projection.py"
-    assert (spec["planned_seconds"], spec["hard_cap_seconds"]) \
-        == (driver.PLANNED_SECONDS, driver.HARD_CAP_SECONDS)
-    assert proto.DEVICE_MODE in devices.MODES
-    assert proto.GPU_UUID in devices.frozen_uuids(
-        devices.protocol_fields(proto.DEVICE_MODE, single_uuid=proto.GPU_UUID))

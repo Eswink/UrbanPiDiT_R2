@@ -362,6 +362,13 @@ def _frozen_constants() -> dict:
         "checkpoint_every": CHECKPOINT_EVERY,
         "train_manifest": _arm_path(TRAIN_MANIFEST),
         "val_manifest": _arm_path(VAL_MANIFEST), "store": _arm_path(STORE),
+        # The channel order the projection and the verdict both address cells by. Frozen here,
+        # from the store, because three consumers read it off the protocol: ``projection_for``
+        # (which refuses to build if the store's order moved after freeze), the readings assembly
+        # (which copies it into ``readings.json``) and the verdict (which addresses cells by name).
+        # It was missing, so ``stage prepare`` died on ``KeyError: 'channel_order'`` before any
+        # GPU second -- a freeze-time interface gap, not a data problem.
+        "channel_order": store_channels(),
         "scientific_claim": False, "test_read": False, "r": 0,
         "independent_arm_argument": INDEPENDENT_ARM_ARGUMENT,
         "control_round": {"record_id": CONTROL_RECORD, "run": _arm_path(CONTROL_RUN)},
