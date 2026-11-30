@@ -262,7 +262,7 @@ PAVA 分支判据改回池化均值 ⇒ 1 红。第一次跑时「移除选择�
 | **干净 worktree**（无 `outputs/`，与 CI 同构） | **12 passed, 18 skipped, 0 failed** |
 | `python tools/check_conventions.py` | **37 条阻断 0 失败** |
 | `python tools/check_goal_brief.py --brief docs/goals/s3-physics-placement.md` | **failures=0 advisories=0** |
-| `python tools/check_campaign_state.py` | **exit 0, failures=0** |
+| `python tools/check_campaign_state.py --quiet` **以及** `--campaign docs/goals/main-model-climatology-campaign.md --quiet` | **两次都 exit 0, failures=0**。**只跑不带 `--campaign` 的那次是不够的**：第一次推送时它报 failures=0，而 CI 的第二次调用报 failures=2（C-04 旧 brief 的「下一动作」未指向 S3、C-05 新 brief 缺 `<!-- round-node: S3 -->`），CI 因此变红 |
 | `python scripts/r7_s3_projection_protocol.py --preflight-only` | **`f_preflight_passed: true`，六条全绿** |
 | `python scripts/r7_s3_physics_projection_probe.py --dry-check` | `ready: true`，指数 4/9/14、湿度 6/11 |
 | 包络 | `need_hours 28.019`、`margin 3.2716×`、`sufficient true` |
@@ -314,7 +314,7 @@ case 自适应；不重建 store；不新增或重下数据；不读 2023 test�
 - **代码**：8 个新文件 + 3 处修改，提交 `31b834e`。
 - **实测的验证**：本轮反证 30 条全过；三个突变各被捕获；训练路径回归 133 通过；
   目标集 129 通过 / 1 既有 skip；裸 worktree（无 `outputs/`，= CI）139 通过 / 18 skip / 0 失败；
-  `check_conventions` 37 条阻断 0 失败；`check_goal_brief` failures=0；`check_campaign_state` exit 0；
+  `check_conventions` 37 条阻断 0 失败；`check_goal_brief` failures=0；`check_campaign_state` 的两次 CI 调用都 exit 0；
   `--preflight-only` 六条全绿；probe `--dry-check` ready。
 - **未做**：阶段 0 的违反率实测、C/D/E/F 的训练与评分、证据页、`R7_EVIDENCE_INDEX.jsonl` 登记、
   账本行。这些都要在开轮后由执行者按冻结协议跑出来。
