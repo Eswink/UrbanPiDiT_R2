@@ -457,19 +457,18 @@ _READING_RULE = (
 
 
 def evaluate(readings: dict) -> dict:
-    """Both families for both pairs, plus the guard and the verdict string."""
+    """Both families for both pairs, plus the guard and the verdict string.
+
+    The empty-reading branch is taken **before** anything reaches for the store. A reading that
+    declares no arms is untested by definition, and resolving the channel order first made that
+    branch unreachable on a checkout without ``outputs/`` -- it raised ``FileNotFoundError`` from
+    zarr instead of returning the five nulls the contract promises. The null discipline is the one
+    rule this module exists to keep, so it may not depend on an artifact being present.
+    """
     proto = _protocol()
     arms = readings.get("arms") or {}
     seeds = [int(seed) for seed in (readings.get("seeds") or [])]
     leads = [int(lead) for lead in (readings.get("lead_hours") or [])]
-    families = readings.get("families") or proto.families()
-    thresholds = readings.get("thresholds") or {}
-    order = readings.get("channel_order") or proto.store_channels()
-    floor = float(thresholds.get("minimum_cell_gain_skill", MINIMUM_CELL_GAIN_SKILL))
-    alpha = float(thresholds.get("alpha_family", proto.ALPHA_FAMILY))
-    block_length = int(thresholds.get("block_length_cases", proto.BLOCK_LENGTH_CASES))
-    resamples = int(thresholds.get("resamples", proto.RESAMPLES))
-    resample_seed = int(thresholds.get("resample_seed", proto.RESAMPLE_SEED))
     if not seeds or not leads or not arms:
         empty = {"value": None, "reason": "the reading declares no seeds, no leads or no arms"}
         clauses = {"a_typed_minus_generic": dict(empty),
@@ -480,6 +479,14 @@ def evaluate(readings: dict) -> dict:
         return {"clauses": clauses,
                 "values": {name: clause["value"] for name, clause in clauses.items()},
                 "verdict": "untested-no-arm-contrast", "reading_rule": _READING_RULE}
+    families = readings.get("families") or proto.families()
+    thresholds = readings.get("thresholds") or {}
+    order = readings.get("channel_order") or proto.store_channels()
+    floor = float(thresholds.get("minimum_cell_gain_skill", MINIMUM_CELL_GAIN_SKILL))
+    alpha = float(thresholds.get("alpha_family", proto.ALPHA_FAMILY))
+    block_length = int(thresholds.get("block_length_cases", proto.BLOCK_LENGTH_CASES))
+    resamples = int(thresholds.get("resamples", proto.RESAMPLES))
+    resample_seed = int(thresholds.get("resample_seed", proto.RESAMPLE_SEED))
 
     def per_family(left: str, right: str) -> dict:
         return {label: clause_family(arms, seeds, leads, list(body["channels"]), left, right,

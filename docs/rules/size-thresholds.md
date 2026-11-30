@@ -74,7 +74,12 @@ R-020=67、R-022=67、R-023=47 保持。
 下一次 `attempt05` 会**重新**把 400 行的协议钉进它的 `execution_files_sha256`，
 届时若再改动仍须按上一条的办法处理——**这个坑会随每轮重开重现**。
 
-<!-- measured: R-019=1 R-019b=1132 R-020=67 R-021=152 R-022=69 R-023=53 -->
+<!-- measured: R-019=1 R-019b=1132 R-020=67 R-021=156 R-022=69 R-023=55 -->
+
+> 2026-11-30：R-021 152→156、R-023 53→55。来源是物理位置轮新增的四个文件越过 400 行目标态
+> （`scripts/r7_s3_projection_protocol.py` 562、`scripts/r7_s3_projection_verdict.py` 479、
+> `scripts/study_r7_s3_projection.py` 552、`tests/test_r7_s3_projection.py` 566）。
+> 四个都在 R-051 的 600 硬上限之内，只是越过 400 的报告线；这是 C 类目标态计数，不阻断。
 
 **2026-11-16 typed-evidence 预算轮筹备（提交集合实测）**：R-021 **142→144**、R-022 **68→69**、
 R-023 **48→50**（新增 `scripts/r7_s3_typed_budget_protocol.py` 500 行、

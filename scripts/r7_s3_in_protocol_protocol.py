@@ -75,6 +75,12 @@ SIDECAR_RUN = ROOT / "outputs/r7_s3_typed_evidence_fy65_20261103_attempt01"
 SIDECAR_DATA_IDENTITY = "81307008b572e3ff032d5251e788c582f339b0e3dbbc3fea4226d44c6a335af0"
 SOURCE_SHA256 = "1db839554cce30cd14c5730633e166a6e370b3dd8c954fc6572ebdba853b32f5"
 
+#: The registered checkpoint whose ``contract["model"]`` is this round's production trunk spec. It
+#: was written under ``model_code_sha256 59340710...``; a later round edited ``model/``, which moves
+#: that digest by design, so it is loadable only on the revision this round was frozen against.
+REFERENCE_CHECKPOINT = (ROOT / "outputs/r7_s3_spectral_geometry_a_20261112_attempt02"
+                        / "seed41/training/off/update_0004000.pt")
+
 PARENT_RUN = ROOT / "outputs/r7_s3_position_retention_parent_migrated_20261103_attempt01"
 PARENT_MIGRATION_RECEIPT = PARENT_RUN / "migration_receipt.json"
 PARENT_UPDATES = 1_600
@@ -205,8 +211,7 @@ def registered_spec() -> dict:
     """
     from training.r7_experiment import load_checkpoint
 
-    reference = (ROOT / "outputs/r7_s3_spectral_geometry_a_20261112_attempt02"
-                 / "seed41/training/off/update_0004000.pt")
+    reference = REFERENCE_CHECKPOINT
     if not reference.is_file():
         raise FileNotFoundError(f"the production reference checkpoint is missing: {reference}")
     spec = dict(load_checkpoint(reference)["contract"]["model"])

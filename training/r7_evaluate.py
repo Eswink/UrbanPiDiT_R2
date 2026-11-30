@@ -14,6 +14,7 @@ from data.r7_evaluation import (RolloutStoreScan,ZarrRolloutDataset,fit_training
 from model.r7_rollout import autoregressive_rollout,rollout_model_input
 from .r7_experiment import make_model,load_checkpoint,dataset_identity,select_device
 from .r7_rollout_metrics import RolloutRMSEAccumulator
+from .r7_rollout_moments import RolloutMomentAccumulator
 from .r7_acc import RolloutACCAccumulator
 from .r7_climatology_skill import RolloutClimatologySkillAccumulator,verify_acc_skill_consistency
 
@@ -86,6 +87,36 @@ def _check_deadline(deadline):
         raise RuntimeError('local evaluation deadline exceeded')
 
 
+def _project(prediction, projection):
+    """Apply a parameter-free physical constraint to a scored forecast.
+
+    The readout arm has to be scored by **this** function with **this** flag, not by a second
+    scoring path: a re-implemented loop would differ from the control in the harness as well as in
+    the projection, and the contrast would no longer isolate the constraint. ``None`` returns the
+    tensor it was handed, so the control path is untouched bit for bit.
+    """
+    return prediction if projection is None else projection(prediction)
+
+
+def _moments(ds, normalized):
+    """The bias/amplitude/correlation accumulator, on the same std and units as ``rmse``.
+
+    The decomposition answers *what* a metric move is made of, which a scalar per-case MSE cannot:
+    the same increase can be a shifted mean, a flattened amplitude or a decorrelated pattern. It
+    reads nothing new and changes no reported number, so it lives behind this constructor rather
+    than in ``evaluate_local``'s body, which is at R-052's cap.
+    """
+    return RolloutMomentAccumulator(ds.lead_hours,ds.names,
+        training_std=None if normalized else ds.std)
+
+
+def _moment_provenance(moments):
+    return {'kind':'mse-bias-amplitude-correlation-v1','rows':moments.rows(),
+        'identity':'MSE = bias^2 + (sigma_f - sigma_t)^2 + 2*sigma_f*sigma_t*(1 - r)',
+        'scope':('area-weighted with the same lat weights and std as rmse.csv; the components sum '
+                 'to the registered MSE per cell, checked by the row-level closes flag')}
+
+
 def _write_skill_tables(out, ds, skill, rmse, acc):
     skills=skill.compute()
     # Fail closed if the two accumulators ever disagree on units again: this file
@@ -122,7 +153,8 @@ def evaluate_local(manifest,*,output_dir,checkpoint=None,lead_hours=(6,12,24,48,
                    step_hours=6,max_samples=32,device_name='cpu',normalized=False,reasoning_steps=None,
                    controller_checkpoint=None,min_reasoning_steps=1,force_full_depth=False,
                    policy_selection=None,validation_thresholds=None,boundary_margins=None,
-                   baseline=None,deadline=None,process_scale_sidecar=None,prepared=None):
+                   baseline=None,deadline=None,process_scale_sidecar=None,prepared=None,
+                   projection=None):
     if isinstance(max_samples,bool) or not isinstance(max_samples,int) or max_samples<1:
         raise ValueError('max_samples must be a positive explicit cap')
     if baseline not in (None,'persistence','climatology'):
@@ -226,11 +258,9 @@ def evaluate_local(manifest,*,output_dir,checkpoint=None,lead_hours=(6,12,24,48,
     rmse=RolloutRMSEAccumulator(ds.lead_hours,ds.names,
         training_std=None if normalized else ds.std,units=None if normalized else ds.units)
     acc=RolloutACCAccumulator(ds.lead_hours,ds.names)
-    # Climatology as an explicit forecast baseline on exactly these cases (#64 D-3):
-    # rmse_climatology / mse_skill land in the same table as the forecast RMSE so
-    # the two are never compared across different case sets. It takes the same
-    # training_std/units contract as the forecast RMSE; without it its RMSE columns
-    # were normalized numbers stamped with physical units, which silently broke every
+    # Climatology as an explicit forecast baseline on exactly these cases (#64 D-3): it takes the
+    # same training_std/units contract as the forecast RMSE, because without it its RMSE columns
+    # were normalized numbers stamped with physical units, silently breaking every
     # forecast-vs-climatology ratio built from that file.
     skill=RolloutClimatologySkillAccumulator(ds.lead_hours,ds.names,
         training_std=None if normalized else ds.std,units=None if normalized else ds.units)
@@ -240,6 +270,8 @@ def evaluate_local(manifest,*,output_dir,checkpoint=None,lead_hours=(6,12,24,48,
         boundary_masks(int(root['state'].shape[-2]),int(root['state'].shape[-1]),boundary_margins)
         boundary=BoundaryRMSEAccumulator(ds.lead_hours,ds.names,margins=boundary_margins,
             training_std=None if normalized else ds.std,units=None if normalized else ds.units)
+    # See ``_moments``: per-case MSE cannot say whether a move is bias, amplitude or correlation.
+    moments=_moments(ds,normalized)
     out=Path(output_dir)
     out.mkdir(parents=True,exist_ok=False)
     initializations=[]
@@ -252,8 +284,8 @@ def evaluate_local(manifest,*,output_dir,checkpoint=None,lead_hours=(6,12,24,48,
         sample=ds[i]
         climate=normalized_climatology(clim,sample['valid_times'],ds.mean,ds.std).unsqueeze(0)
         if baseline=='climatology':
-            # A climatology is not a roll-out: it is one fixed field per valid time,
-            # broadcast over the batch, so it must not go through autoregressive_rollout.
+            # A climatology is not a roll-out: one fixed field per valid time, broadcast over
+            # the batch, so it must not go through autoregressive_rollout.
             prediction=climate.clone()
             steps=[0]
         else:
@@ -262,8 +294,10 @@ def evaluate_local(manifest,*,output_dir,checkpoint=None,lead_hours=(6,12,24,48,
                 step_hours=step_hours,history_interval_hours=step_hours,inference_kwargs=inference)
             prediction=trajectory.forecasts.cpu()
             steps=trajectory.cumulative_reasoning_steps.cpu().tolist()[0]
+        prediction=_project(prediction,projection)
         targets=sample['rollout_targets'].unsqueeze(0)
         rmse.update(prediction,targets,sample['latitude'])
+        moments.update(prediction,targets,sample['latitude'])
         acc.update(prediction,targets,climate,sample['latitude'])
         skill.update(prediction,targets,climate,sample['latitude'])
         if boundary is not None:
@@ -299,6 +333,7 @@ def evaluate_local(manifest,*,output_dir,checkpoint=None,lead_hours=(6,12,24,48,
             'baseline_table':'climatology_skill.csv',
             'baseline_scope':'rmse_climatology/mse_skill scored on exactly these n_evaluated cases; no cross-variable average'},
         'acc_skill_identity':verify_acc_skill_consistency(acc.compute(),skills['mse_skill']),
+        'moment_decomposition':_moment_provenance(moments),
         'initializations':initializations,'elapsed_seconds':time.perf_counter()-started,
         'timing_scope':'whole evaluation loop including IO and metrics, not isolated model latency',
         'deterministic':True,

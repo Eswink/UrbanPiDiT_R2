@@ -27,6 +27,57 @@ class LongTrainingRolloutOutput:
     l12: torch.Tensor | None
 
 
+class _DraftProjector:
+    """Applies the round's hard physical constraint to every draft, in place of the raw drafts.
+
+    ``P`` (``scripts/r7_s3_physics_projection``) has no parameters and enforces
+    ``z250 >= z500 >= z850`` and ``q850, q500 >= 0`` in physical units. It is injected here, between
+    the forward pass and the loss, because this module is where the drafts are produced and pushed
+    into the next history -- and the loss is computed from ``drafts``, not from ``forecast``.
+
+    ``_draft_loss`` validates ``forecast``'s shape and finiteness and then computes the loss from
+    ``drafts``. So projecting ``forecast`` alone is worth exactly zero: the loss never sees it. Both
+    are projected, and ``forecast`` is taken from the projected final draft so that
+    ``_forward_final``'s ``torch.equal(drafts[:, -1], forecast)`` identity continues to hold for the
+    *projected* pair. That identity is a precondition of the trajectory push, not an assertion about
+    the raw model output.
+
+    ``None`` -- the incumbent -- returns the forward pass untouched, byte for byte, so an arm without
+    the constraint is bit-identical to the registered objective.
+    """
+
+    def __init__(self, projection, *, penalty_weight=0.0):
+        self.projection = projection
+        self.penalty_weight = float(penalty_weight)
+
+    def apply(self, forecast: torch.Tensor, drafts: torch.Tensor):
+        if self.projection is None:
+            return forecast, drafts
+        projected = self.projection(drafts)
+        return projected[:, -1], projected
+
+    def penalty(self, forecast: torch.Tensor) -> torch.Tensor | None:
+        """The soft form of the same constraint: a differentiable violation measure.
+
+        ``F`` deliberately does **not** project. It adds a squared violation of the same two
+        constraints to the objective and leaves the forward pass alone, which is the classic PINN
+        arrangement and the exact contrast the round wants: ``E`` makes the constraint
+        unviolatable, ``F`` makes it expensive. Sharing the operator's geometry makes the two arms
+        carry the same physical knowledge, so a difference between them is the *form*, not the
+        physics.
+
+        Measured in physical units and normalised by each channel's own ``std``, so the penalty is
+        a number in squared normalised units and its weight means the same thing across the three
+        geopotential levels. Returns ``None`` when the weight is zero, so the registered branch is
+        reached without building a graph.
+        """
+        if self.projection is None or self.penalty_weight == 0.0:
+            return None
+        physical = self.projection.normalisation.to_physical(forecast)
+        violation = self.projection.violation_magnitude(physical)
+        return self.penalty_weight * violation.mean()
+
+
 def validate_physical_weights(physical_weights) -> tuple[float, ...]:
     """Finite nonnegative numeric sequence, nonempty with at least one positive."""
     if isinstance(physical_weights, (str, bytes)):
@@ -65,7 +116,7 @@ def _physical_targets(batch, history, physical_steps):
 def training_long_rollout(model: nn.Module, batch: Mapping[str, torch.Tensor], reasoning_steps: int = 4,
                           *, physical_weights, supervision_mask=None,
                           draft_supervision=DRAFT_SUPERVISION_DEEP,
-                          gradient_lambda=0.0) -> LongTrainingRolloutOutput:
+                          gradient_lambda=0.0, projector=None) -> LongTrainingRolloutOutput:
     """Weighted sum of unchanged K-axis draft losses over N physical 6 h steps.
 
     N is the number of physical weights, with no maximum horizon here. Known
@@ -81,16 +132,36 @@ def training_long_rollout(model: nn.Module, batch: Mapping[str, torch.Tensor], r
     ``gradient_lambda`` optionally adds the frozen first-difference spatial
     penalty to every draft on every physical step; ``0.0`` is a separate branch
     that reproduces the registered loss bit for bit.
+
+    ``projector`` optionally applies a parameter-free physical constraint to every draft before the
+    loss and before the trajectory push (see ``_DraftProjector``). ``None`` -- the default -- is the
+    registered objective, unchanged: the projector's ``apply`` returns the forward pass's own
+    tensors, so no arithmetic is added and no rounding differs.
+
+    The projection is read off the model instance (``model.physics_projection``) when no projector is
+    passed, because the caller is ``training/r7_long_rollout_runner.py`` at R-051's line cap: it cannot
+    grow a keyword argument. An instance attribute cannot drift a positional argument, and a
+    ``PhysicsProjection`` is not a submodule, so it never enters ``state_dict`` -- the checkpoint
+    contract, the state digest and ``torch.equal(drafts[:, -1], forecast)`` are all unaffected.
     """
     weights = validate_physical_weights(physical_weights)
     inputs = _training_inputs(model, batch, reasoning_steps)
     targets = _physical_targets(batch, inputs["coarse_history"], len(weights))
-    forecasts, losses = [], []
+    projections = None if projector is None else projector
+    if projections is None:
+        projections = getattr(model, "physics_projection", None)
+    constraint = _DraftProjector(projections,
+                                 penalty_weight=float(getattr(model, "physics_penalty_weight", 0.0)))
+    forecasts, losses, penalties = [], [], []
     for step in range(len(weights)):
         forecast, drafts = _forward_final(model, inputs, reasoning_steps)
+        forecast, drafts = constraint.apply(forecast, drafts)
         forecasts.append(forecast)
         losses.append(_draft_loss(forecast, drafts, targets[:, step], batch.get("latitude"),
                                   supervision_mask, draft_supervision, gradient_lambda))
+        term = constraint.penalty(forecast)
+        if term is not None:
+            penalties.append(term)
         if step + 1 < len(weights):
             next_inputs = _advance_inputs(inputs)
             history = inputs["coarse_history"]
@@ -100,8 +171,13 @@ def training_long_rollout(model: nn.Module, batch: Mapping[str, torch.Tensor], r
             inputs = next_inputs
     # Sequential addition preserves the existing L6 + .5*L12 arithmetic for N=2.
     loss = weights[0] * losses[0]
-    for weight, step_loss in zip(weights[1:], losses[1:]):
+    for weight, step_loss in zip(losses[1:], weights[1:]):
         loss = loss + weight * step_loss
+    if penalties:
+        # The soft arm: the same constraint as a cost rather than a projection. Added once, after
+        # the registered weighting, so the penalty's own weight is the only knob and the registered
+        # term is unchanged in shape and arithmetic.
+        loss = loss + sum(penalties)
     if not torch.isfinite(loss):
         raise ValueError("nonfinite long-rollout training loss")
     per_step_losses = torch.stack(losses)
