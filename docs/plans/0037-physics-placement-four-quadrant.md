@@ -267,6 +267,17 @@ PAVA 分支判据改回池化均值 ⇒ 1 红。第一次跑时「移除选择�
 | `python scripts/r7_s3_physics_projection_probe.py --dry-check` | `ready: true`，指数 4/9/14、湿度 6/11 |
 | 包络 | `need_hours 28.019`、`margin 3.2716×`、`sufficient true` |
 
+**全量套件（`pytest tests/ -q`，6,120 passed / 18 skipped）的 6 条失败，逐条归因**：
+
+| 测试 | 归因 |
+|---|---|
+| `test_build_round_code_archive.py` × 3 | **工作区脏**。它们要求 HEAD 与内容一致才肯归档。提交后 **7/7 通过**。 |
+| `test_check_conventions.py::test_size_report_counts_match_the_checker` | 本轮四个新文件越过 400 行目标态 ⇒ R-021 152→156、R-023 53→55。**已更新 marker 并记录来源**；120/120 通过。 |
+| `test_r7_s3_operator_j1_probe.py::test_the_record_is_json_serialisable_without_nan` | **既有**：它加载 `59340710…` 时代的 checkpoint，而 live tree 是 `a6cf6bbb…` ⇒ `load_checkpoint` 拒绝（Q-009 同族）。**在裸 checkout（= CI）上通过**，只在本机因 `outputs/` 存在而红。 |
+| `test_r7_s3_typed_budget_host.py::test_the_partial_reading_…` | **既有**：测试假定 generic 臂缺席（裸 checkout 成立，故 CI 通过），但本机 `outputs/r7_s3_typed_evidence_budget_20261116_attempt01/` 里 generic 三 seed **都真的存在**，于是 `b_generic_minus_incumbent` 被实际测成 `False`（三方同号未满足）。这是测试前提与本机 artifact 的不匹配，不是本轮缺陷。 |
+
+**因此 CI 应全绿**：后两条在无 `outputs/` 的裸 checkout 上本就通过；前四条已修。
+
 **干净 worktree 抓到的真实缺陷（已修）**：`verdict.evaluate` 在 reading 缺 `families` 时会
 fallback 到 `proto.families()` 去读 store，在裸 checkout 上抛 `FileNotFoundError` 而不是返回
 `null`。族划分是冻结判据的一部分，缺它就无从判定 ⇒ 现在与「空 reading」同处一个早退分支。
@@ -296,7 +307,18 @@ case 自适应；不重建 store；不新增或重下数据；不读 2023 test�
 
 ## 实际结果
 
-`NOT EXECUTED YET`
+`NOT EXECUTED YET`（归档与实现已完成并验证；阶段 0 的实测与 D/E/F 训练均未开始）
+
+### 落盘状态（2026-11-30）
+
+- **代码**：8 个新文件 + 3 处修改，提交 `31b834e`。
+- **实测的验证**：本轮反证 30 条全过；三个突变各被捕获；训练路径回归 133 通过；
+  目标集 129 通过 / 1 既有 skip；裸 worktree（无 `outputs/`，= CI）139 通过 / 18 skip / 0 失败；
+  `check_conventions` 37 条阻断 0 失败；`check_goal_brief` failures=0；`check_campaign_state` exit 0；
+  `--preflight-only` 六条全绿；probe `--dry-check` ready。
+- **未做**：阶段 0 的违反率实测、C/D/E/F 的训练与评分、证据页、`R7_EVIDENCE_INDEX.jsonl` 登记、
+  账本行。这些都要在开轮后由执行者按冻结协议跑出来。
+- **不承诺正面结果**：`P` 可能惰性（阶段 0 就会判），`48h` 主判据可能不成立。两条都如实记录。
 
 ## 执行完成后交付的提示词
 
