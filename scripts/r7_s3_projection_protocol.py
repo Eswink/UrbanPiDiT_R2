@@ -93,11 +93,18 @@ SOURCE_SHA256 = "1db839554cce30cd14c5730633e166a6e370b3dd8c954fc6572ebdba853b32f
 CONTROL_RUN = ROOT / "outputs/r7_s3_typed_evidence_in_protocol_20261120_attempt02"
 CONTROL_RECORD = "s3-typed-evidence-in-protocol"
 
-#: The migration that already exists: visit-gain moved ``59340710...`` to the live ``a6cf6bbb...``
-#: on 2026-11-26, and all three 32k points load on the current tree. Recorded so the executor does
-#: not repeat a step that is done.
+#: The migration of the three registered ``typed`` 32k endpoints to the live revision
+#: (2026-11-30). The control arm ``C`` and the ``E``/``F`` fine-tuning parent are the *same*
+#: checkpoint: the frozen ``independent_arm_argument`` requires parameter parity with ``C``, and
+#: only the typed architecture has it (3,434,837 parameters in 163 tensors).
+MIGRATED_TYPED = ROOT / "outputs/r7_s3_typed_endpoint_migrated_20261130_attempt01"
+MIGRATION_RECEIPT = MIGRATED_TYPED / "migration_receipt.json"
+
+#: The visit-gain migration, kept for reference only: it moved the ``incumbent`` endpoints
+#: (3,286,037 parameters) and is **not** this round's control or parent. Reading it here would
+#: reintroduce the parameter mismatch the round's own arm argument forbids, so no code path
+#: below uses it.
 MIGRATED_PARENTS = ROOT / "outputs/r7_s3_visit_gain_parent_migrated_20261126_attempt01"
-MIGRATION_RECEIPT = MIGRATED_PARENTS / "migration_receipt.json"
 PARENT_UPDATES = 32_132
 MODEL_CODE_SHA = "a6cf6bbbdb2263e7da4e50e3d15562652d24101c02a1f2c8d55ee14d5036fda0"
 
@@ -179,38 +186,54 @@ def _arm_path(relative: Path) -> str:
 
 
 def registered_spec() -> dict:
-    """The production spec, read from the control round's own checkpoint contract."""
+    """The control arm's production spec, read from the migrated typed endpoint's contract.
+
+    This used to read the ``incumbent`` endpoint and strip the pathway, which (a) cannot load at
+    all on the live tree and (b) describes a different model from ``C``. The typed contract is
+    the one the round's arms actually share, so it is the one returned here.
+    """
     from training.r7_experiment import load_checkpoint
 
-    reference = CONTROL_RUN / "seed41/training/incumbent/update_0032132.pt"
-    if not reference.is_file():
-        raise FileNotFoundError(f"the control checkpoint is missing: {reference}")
+    reference = control_checkpoint(SEEDS[0])
     spec = dict(load_checkpoint(reference)["contract"]["model"])
-    for banned in ("typed_evidence_mode", "typed_evidence"):
-        spec.pop(banned, None)
     if int(spec.get("in_channels", 0)) != 17:
         raise RuntimeError("the reference spec is not the 17-channel instance")
+    if spec.get("typed_evidence_mode") != "typed_routing":
+        raise RuntimeError("the reference spec is not the typed arm the control names")
     return spec
 
 
 def control_checkpoint(seed: int) -> Path:
-    """The ``typed`` 32k endpoint that names the control arm ``C``."""
-    path = CONTROL_RUN / f"seed{seed}/training/typed/update_0032132.pt"
+    """The migrated ``typed`` 32k endpoint that names the control arm ``C``.
+
+    The archived endpoint was written under ``59340710...`` and the live tree is
+    ``a6cf6bbb...``, so it cannot be loaded directly. ``scripts/migrate_r7_s3_typed_endpoints.py``
+    installed the same bytes under the current identity (verified per seed by a state digest that
+    is equal before and after), which is the documented model-only migration and not a
+    substitution of a different model.
+    """
+    path = MIGRATED_TYPED / f"seed{seed}/typed_endpoint_{PARENT_UPDATES:07d}.pt"
     if not path.is_file():
         raise FileNotFoundError(f"the control arm checkpoint is missing: {path}")
     return path
 
 
 def parent_checkpoint(seed: int) -> Path:
-    """The migrated 32k parent ``E`` and ``F`` fine-tune from."""
-    path = MIGRATED_PARENTS / f"seed{seed}/parent_update_{PARENT_UPDATES:07d}.pt"
-    if not path.is_file():
-        raise FileNotFoundError(f"the migrated parent is missing: {path}")
-    return path
+    """The migrated typed 32k endpoint ``E`` and ``F`` fine-tune from.
+
+    **This is the same checkpoint ``C`` is scored from, deliberately.** The frozen
+    ``independent_arm_argument`` requires ``E`` and ``F`` to hold "the same parameter count and
+    see exactly the same information as the control arm ``C``"; the typed endpoint carries
+    3,434,837 parameters in 163 tensors while the incumbent endpoint the visit-gain round
+    migrated carries 3,286,037 in 155. Fine-tuning from the incumbent parent would have put a
+    model swap inside every ``arm - C`` difference, so the typed endpoint is both the control
+    and the fine-tuning parent.
+    """
+    return control_checkpoint(seed)
 
 
 def parent_pin(seed: int):
-    """The migrated parent plus its digest, re-checked against the migration receipt."""
+    """The migrated typed endpoint plus its digest, re-checked against the migration receipt."""
     from training.r7_arm_harness import sha256_file
     from training.r7_experiment import model_code_digest
 

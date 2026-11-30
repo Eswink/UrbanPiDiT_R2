@@ -466,9 +466,9 @@ class TestParentsAndEnvelope:
 
     def test_15_the_migrated_parents_load_on_the_live_tree(self):
         store = Path(proto.STORE)
-        parents = Path(proto.MIGRATED_PARENTS)
+        parents = Path(proto.MIGRATED_TYPED)
         if not store.exists() or not parents.exists():
-            pytest.skip("the migrated parents are an untracked outputs/ artifact")
+            pytest.skip("the migrated typed endpoints are an untracked outputs/ artifact")
         from training.r7_experiment import load_checkpoint, model_code_digest
 
         digest = model_code_digest()
@@ -476,6 +476,31 @@ class TestParentsAndEnvelope:
             saved = load_checkpoint(proto.parent_checkpoint(seed))
             assert saved["model_code_sha256"] == digest
             assert int(saved["updates"]) == proto.PARENT_UPDATES
+
+    def test_15c_control_and_parent_are_the_same_typed_model(self):
+        """C and the E/F parent must be one model, or every ``arm - C`` carries a model swap.
+
+        This is the defect the round shipped with: the registry scored ``C``/``D`` from the
+        ``typed`` endpoint (3,434,837 parameters, 163 tensors) but fine-tuned ``E``/``F`` from the
+        ``incumbent`` endpoint the visit-gain round had migrated (3,286,037 parameters, 155
+        tensors). The frozen ``independent_arm_argument`` promises the arms differ only in where
+        the projection sits, so a parameter-count difference would have voided every attribution
+        while the round still reported numbers.
+        """
+        store = Path(proto.STORE)
+        if not store.exists() or not Path(proto.MIGRATED_TYPED).exists():
+            pytest.skip("the migrated typed endpoints are an untracked outputs/ artifact")
+        from training.r7_experiment import load_checkpoint
+
+        for seed in proto.SEEDS:
+            control = load_checkpoint(proto.control_checkpoint(seed))
+            parent = load_checkpoint(proto.parent_checkpoint(seed))
+            assert control["model_code_sha256"] == parent["model_code_sha256"]
+            assert control["signature"] == parent["signature"]
+            assert control["contract"]["model"]["typed_evidence_mode"] == "typed_routing"
+            assert (sum(value.numel() for value in control["model"].values())
+                    == sum(value.numel() for value in parent["model"].values()))
+            assert set(control["model"]) == set(parent["model"])
 
     def test_15b_the_envelope_is_compared_to_an_independent_requirement(self):
         """The envelope must be at least the declared multiple of the treated-rate requirement.

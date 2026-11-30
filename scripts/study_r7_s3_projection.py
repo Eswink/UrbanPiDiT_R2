@@ -210,7 +210,14 @@ def activation(output: Path, body: dict, seed: int, deadline: float) -> dict:
 
 
 def _model_and_state(body: dict, seed: int, arm: str):
-    """Build one training arm's model from the pinned migrated parent."""
+    """Build one training arm's model from the pinned migrated typed endpoint.
+
+    The spec comes from the *parent's own contract*, not from ``proto.registered_spec()``. That
+    helper reads the ``incumbent`` endpoint and strips the typed pathway, which produced a
+    3,286,037-parameter model whose ``load_state_dict`` could not even accept the parent: the
+    frozen ``independent_arm_argument`` requires ``E``/``F`` to match ``C``'s parameter count, and
+    only the typed contract does.
+    """
     from training.r7_arm_harness import sha256_file
     from training.r7_experiment import load_checkpoint, make_model, model_code_digest
 
@@ -224,7 +231,10 @@ def _model_and_state(body: dict, seed: int, arm: str):
         raise RuntimeError("the parent's code identity is not the current tree's")
     if int(saved["updates"]) != proto.PARENT_UPDATES:
         raise RuntimeError(f"the parent is at {saved['updates']} updates, not {proto.PARENT_UPDATES}")
-    spec = proto.registered_spec()
+    spec = dict(saved["contract"]["model"])
+    if spec.get("typed_evidence_mode") != "typed_routing":
+        raise RuntimeError(f"seed {seed} arm {arm}: the parent is not the typed arm "
+                           f"(mode={spec.get('typed_evidence_mode')!r}); E/F must match C")
     import torch
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(int(seed))
