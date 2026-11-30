@@ -49,6 +49,11 @@ from training import r7_device_selection as devices
 SEEDS = proto.SEEDS
 LEADS = proto.LEADS
 PER_SEED_SECONDS = proto.PER_SEED_SECONDS
+#: The stage wrapper (``tools/r7_round_stages.py``, ``DRIVER_REQUIRED_NAMES``) reads the budget
+#: off the driver, not off the protocol module, so these are re-exported here the way every
+#: sibling driver does. Without them ``r7_round.py freeze`` refuses the driver outright.
+PLANNED_SECONDS = proto.PLANNED_SECONDS
+HARD_CAP_SECONDS = proto.HARD_CAP_SECONDS
 
 #: The probe length for the training arms. 400 updates is 0.012 epochs: long enough that allocation
 #: and autotuning stop dominating the measured rate, short enough that being wrong costs minutes.

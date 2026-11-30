@@ -1,5 +1,5 @@
 <!-- round-node: S3 -->
-<!-- round-spec: {"arm": "s3-physics-placement", "driver": "scripts/study_r7_s3_projection.py", "output_stem": "r7_s3_physics_placement_20261130", "control_record": "s3-typed-evidence-in-protocol", "seeds": [41, 42, 43], "device_mode": "dual", "test_path": ["tests/test_r7_s3_projection.py", "tests/test_r7_rollout_metrics.py", "tests/test_r7_balance_diagnostics.py", "tests/test_r7_process_tensor_diagnostics.py"], "commit_paths": ["scripts/r7_s3_physics_projection.py", "scripts/r7_s3_physics_projection_probe.py", "scripts/r7_s3_projection_protocol.py", "scripts/r7_s3_projection_preflight.py", "scripts/r7_s3_projection_verdict.py", "scripts/study_r7_s3_projection.py", "training/r7_rollout_moments.py", "training/r7_long_rollout.py", "training/r7_evaluate.py", "tests/test_r7_s3_projection.py", "docs/goals/s3-physics-placement.md", "docs/plans/0037-physics-placement-four-quadrant.md", "docs/decisions/0121-physics-placement-hard-constraint-readout.md"], "commit_message": "feat(r7): where does physics pay -- hard-constraint readout measured in four coordinates", "register_paths": ["docs/R7_S3_PHYSICS_PLACEMENT_RESULT.md", "docs/R7_EVIDENCE_INDEX.jsonl", "docs/R7_CANDIDATE_BRIEF.md", "docs/goals/main-model-climatology-campaign.md", "docs/goals/s3-physics-placement.md"], "register_message": "docs(r7): register the physics-placement readings", "planned_seconds": 144000.0, "hard_cap_seconds": 480000.0, "code_archive": "outputs/r7_s3_physics_placement_code.zip"} -->
+<!-- round-spec: {"arm": "s3-physics-placement", "driver": "scripts/study_r7_s3_projection.py", "output_stem": "r7_s3_physics_placement_20261130", "control_record": "s3-typed-evidence-in-protocol", "seeds": [41, 42, 43], "device_mode": "dual", "test_path": ["tests/test_r7_s3_projection.py", "tests/test_r7_rollout_metrics.py", "tests/test_r7_balance_diagnostics.py", "tests/test_r7_process_tensor_diagnostics.py"], "commit_paths": ["scripts/r7_s3_physics_projection.py", "scripts/r7_s3_physics_projection_probe.py", "scripts/r7_s3_projection_protocol.py", "scripts/r7_s3_projection_preflight.py", "scripts/r7_s3_projection_verdict.py", "scripts/study_r7_s3_projection.py", "training/r7_rollout_moments.py", "training/r7_long_rollout.py", "training/r7_evaluate.py", "tests/test_r7_s3_projection.py", "docs/goals/s3-physics-placement.md", "docs/plans/0037-physics-placement-four-quadrant.md", "docs/decisions/0121-physics-placement-hard-constraint-readout.md"], "commit_message": "feat(r7): where does physics pay -- hard-constraint readout measured in four coordinates", "register_paths": ["docs/R7_S3_PHYSICS_PLACEMENT_RESULT.md", "docs/R7_EVIDENCE_INDEX.jsonl", "docs/R7_CANDIDATE_BRIEF.md", "docs/goals/main-model-climatology-campaign.md", "docs/goals/s3-physics-placement.md"], "register_message": "docs(r7): register the physics-placement readings", "planned_seconds": 260000.0, "hard_cap_seconds": 700000.0, "code_archive": "outputs/r7_s3_physics_placement_code.zip"} -->
 
 # S3 — 物理信息「放哪才有用」：先测量、再定位、再裁决
 
@@ -86,8 +86,16 @@
 
 ## 预算
 
-- 软预算 **144,000 s**；超了继续并记 `overrun`。
-- 硬包络 **480,000 s**（≈133 GPU-h），只有它截断，且截断不算通过。
+- 软预算 **260,000 s**；超了继续并记 `overrun`。
+- 硬包络 **700,000 s**（≈194 GPU-h），只有它截断，且截断不算通过。
+
+> **2026-11-30 冻结前更正（未看过任何读数）**：本节与 `round-spec` 原写软 144,000 s / 硬 480,000 s，
+> 与三处不一致：objective 与计划 0037 §359 明写硬上限 **700,000 s**；协议层常量
+> `PLANNED_SECONDS=260,000` / `HARD_CAP_SECONDS=700,000`；且冻结的预检子句
+> `hard_cap_covers_waves` 要求 `HARD_CAP ≥ 2 × PER_SEED_SECONDS = 660,000 s`——**480,000 s 根本
+> 不可能让那条已实测为真的子句成立**。两个旧数是从更早草稿带过来的，属于文档缺陷而非判据选择；
+> 本轮在 `freeze` 被接口缺陷拒绝、attempt 目录尚未创建、任何读数都不存在时更正，因此不是事后放宽。
+> 判据本身（48h 主判据、G1/G2、三 seed 同号、Δskill ≥ 0.001）一字未动。
 - 预计 ≈97 GPU-h；决策门可省 ≈86。
 - 时间与代价不设限（用户显式授权），账本只记账。
 
